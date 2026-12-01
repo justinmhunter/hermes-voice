@@ -39,6 +39,7 @@ from .const import (
     CONF_FALLBACK_MESSAGE,
     CONF_IDLE_RESET_MINUTES,
     CONF_MODEL,
+    CONF_PRONUNCIATIONS,
     CONF_SCREEN_ACTIVITY,
     CONF_SEND_TIME,
     CONF_SESSION_MODE,
@@ -193,6 +194,9 @@ class HermesVoiceOptionsFlow(OptionsFlowWithReload):
                 vol.Optional(CONF_WORKING_PHRASE, default=""): str,
                 vol.Optional(CONF_SEND_TIME, default=True): BooleanSelector(),
                 vol.Optional(CONF_AVOID_NAME, default=True): BooleanSelector(),
+                vol.Optional(CONF_PRONUNCIATIONS, default=""): TextSelector(
+                    TextSelectorConfig(multiline=True)
+                ),
                 vol.Optional(CONF_SCREEN_ACTIVITY, default=DEFAULT_SCREEN_ACTIVITY): SelectSelector(
                     SelectSelectorConfig(
                         options=ACTIVITY_SCOPES,

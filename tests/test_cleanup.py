@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from custom_components.hermes_voice.cleanup import clean_for_voice
+from custom_components.hermes_voice.cleanup import VoiceChunker, clean_for_voice, parse_say_as
 
 
 @pytest.mark.parametrize(
@@ -61,3 +61,58 @@ def test_wake_word_not_spoken(text: str, spoken: str) -> None:
 
 def test_name_swap_can_be_off() -> None:
     assert clean_for_voice("Hermes is ready.", unsay_name=False) == "Hermes is ready."
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("It's 54°F and cloudy.", "It's 54 degrees and cloudy."),
+        ("A high of 61° and a low of 51°.", "A high of 61 degrees and a low of 51 degrees."),
+        ("It's 54 °F now, 12°C in Paris.", "It's 54 degrees now, 12 degrees Celsius in Paris."),
+        ("Around 70 degrees F, maybe 72 degrees Fahrenheit.", "Around 70 degrees, maybe 72 degrees."),
+        ("Wind 6 mph.", "Wind 6 miles per hour."),
+        ("In Phoenix, AZ and Arlington, VA.", "In Phoenix, Arizona and Arlington, Virginia."),
+        ("Sure, OK. Call me, CA is fine.", "Sure, OK. Call me, CA is fine."),
+        ("The F key and 5 Fs.", "The F key and 5 Fs."),
+        (
+            "Leave in 29 min, a 1 min walk; 3 h 20 min; 2 hrs.",
+            "Leave in 29 minutes, a 1 minute walk; 3 hours 20 minutes; 2 hours.",
+        ),
+        ("Warriors vs Lakers, Giants vs. Eagles.", "Warriors versus Lakers, Giants versus Eagles."),
+        ("Show w/ the kids, coffee w/o sugar.", "Show with the kids, coffee without sugar."),
+        ("From 1:25 PM\u20134:40 PM, or 3\u20135 days.", "From 1:25 PM to 4:40 PM, or 3 to 5 days."),
+        ("It's a 12 min drive.", "It's a 12 minute drive."),
+        ("At 7:00 PM, 7:08 AM, 10:05 pm and 9:30 AM.", "At 7 PM, 7 oh 8 AM, 10 oh 5 pm and 9:30 AM."),
+        ("From 7:00\u20138:00 PM; 12:00 left.", "From 7 o'clock to 8 PM; 12:00 left."),
+        ("49ers (10-1) @ Giants (7-3-1).", "49ers (10 and 1) @ Giants (7, 3 and 1)."),
+        (
+            "At 211 Beale St @ Howard St, High St & Park Ave.",
+            "At 211 Beale Street @ Howard Street, High Street & Park Avenue.",
+        ),
+        ("St Louis and St. Paul.", "St Louis and St. Paul."),
+        ("1/2 School Day, 12/25 and 1/2/2026.", "half School Day, 12/25 and 1/2/2026."),
+        ("Group Counseling/Rachel Class, Mommy / Daddy.", "Group Counseling, Rachel Class, Mommy, Daddy."),
+    ],
+)
+def test_said_as_spoken(raw: str, expected: str) -> None:
+    """Units and a state after a place are said the way people say them."""
+    assert clean_for_voice(raw) == expected
+
+
+def test_pronunciations_option() -> None:
+    """`written: spoken` lines swap whole words, any case, longest first; the rest is left alone."""
+    say = parse_say_as(
+        "Alameda: [[ al uh mee duh ]]\ntucson = Toosahn\n\nno separator here\nAlameda County: the county\n : empty"
+    )
+    assert len(say) == 3
+    assert (
+        clean_for_voice("It's 54°F in Alameda, CA, and Alameda County. TUCSON too; Alamedan not.", True, say)
+        == "It's 54 degrees in [[ al uh mee duh ]], California, and the county. Toosahn too; Alamedan not."
+    )
+    caps = parse_say_as("SAN: S A N\nWN: Southwest\n401K: four oh one K")
+    assert (
+        clean_for_voice("Flight (WN 4699) at San Diego SAN; a 401k and a 401K.", True, caps)
+        == "Flight (Southwest 4699) at San Diego S A N; a four oh one K and a four oh one K."
+    )
+    chunker = VoiceChunker(True, True, say)
+    assert chunker.feed("Tucson is sunny. ") == "Toosahn is sunny."

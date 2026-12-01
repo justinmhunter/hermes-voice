@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Spoken replies say things the way people do. Voice cleanup now turns "54°F" into "54 degrees" (not "degrees
+  eff"), "7:00 PM" into "7 PM" and "7:08" into "7 oh 8" (not "zero zero", "zero eight"), "mph", "min" and "h"
+  into words, "vs" into "versus", "w/" into "with", a time range's dash into "to", a team's record "(10-1)"
+  into "10 and 1", "High St" into "High Street" (Ave, Blvd, Rd too), "1/2" into "half", a slash between
+  words into a pause, and a state after a place ("Phoenix, AZ") into the state's name. Found by running a
+  dashboard's answers through Piper's phonemizer (en_US-ryan-high).
+- New option, Pronunciations: words the voice says wrong, one `written: spoken` per line ("Tucson:
+  Toosahn"; with Piper, phonemes in `[[ ]]` work too). Whole words, any case; a written side in capitals
+  ("SAN") only matches capitals. Spoken replies only.
 - Hermes Visual Memory is now also a native Hermes plugin (`extras/visual-memory`, `plugin.yaml`): the seven
   tools registered with Hermes, the service started inside Hermes on the first tool call, memory in Hermes's
   plugin data directory, the camera token read through Hermes. Vision goes through Hermes's own model routing

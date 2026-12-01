@@ -15,13 +15,14 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
 from . import HermesConfigEntry
-from .cleanup import VoiceChunker, clean_for_voice
+from .cleanup import SayAs, VoiceChunker, clean_for_voice, parse_say_as
 from .client import HermesError, HermesRateLimitError, HermesTimeoutError, TextDelta, ToolEvent
 from .const import (
     CONF_AVOID_NAME,
     CONF_DISPLAY_NAME,
     CONF_FALLBACK_MESSAGE,
     CONF_IDLE_RESET_MINUTES,
+    CONF_PRONUNCIATIONS,
     CONF_SEND_TIME,
     CONF_SESSION_MODE,
     CONF_STREAM,
@@ -107,6 +108,9 @@ class HermesConversationEntity(conversation.ConversationEntity):
     def _opt(self, key: str) -> Any:
         return self.entry.options.get(key, DEFAULT_OPTIONS[key])
 
+    def _pronunciations(self) -> SayAs:
+        return parse_say_as(self._opt(CONF_PRONUNCIATIONS))
+
     async def async_added_to_hass(self) -> None:
         """Register as an agent."""
         await super().async_added_to_hass()
@@ -135,7 +139,7 @@ class HermesConversationEntity(conversation.ConversationEntity):
             # "video mode", "stop video"; "next step", "back", "step 4"... while a recipe is open on this
             # device: answered at once.
             if self._opt(CONF_VOICE_CLEANUP):
-                said = clean_for_voice(said, bool(self._opt(CONF_AVOID_NAME))) or said
+                said = clean_for_voice(said, bool(self._opt(CONF_AVOID_NAME)), self._pronunciations()) or said
             return await self._say_now(user_input, chat_log, said)
         data = self.entry.runtime_data
         user_id = user_input.context.user_id
@@ -188,7 +192,10 @@ class HermesConversationEntity(conversation.ConversationEntity):
             screen.delta(reply.text)
             text = reply.text
             if self._opt(CONF_VOICE_CLEANUP):
-                text = clean_for_voice(text, bool(self._opt(CONF_AVOID_NAME))) or text.strip()
+                text = (
+                    clean_for_voice(text, bool(self._opt(CONF_AVOID_NAME)), self._pronunciations())
+                    or text.strip()
+                )
         except HermesError as err:
             self._log_failure(err, session_id)
             screen.error(err)
@@ -238,7 +245,7 @@ class HermesConversationEntity(conversation.ConversationEntity):
         the Assist pipeline start text-to-speech right away instead of after the whole reply.
         """
         whole_sentences = bool(self._opt(CONF_VOICE_CLEANUP))  # the chunker hands on whole sentences
-        chunker = VoiceChunker(whole_sentences, bool(self._opt(CONF_AVOID_NAME)))
+        chunker = VoiceChunker(whole_sentences, bool(self._opt(CONF_AVOID_NAME)), self._pronunciations())
         working_phrase = (self._opt(CONF_WORKING_PHRASE) or "").strip()
         role: str = "assistant"
         said_anything = False  # in this whole turn

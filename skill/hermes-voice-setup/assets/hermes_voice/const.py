@@ -24,6 +24,7 @@ CONF_STREAM: Final = "stream"
 CONF_WORKING_PHRASE: Final = "working_phrase"
 CONF_SEND_TIME: Final = "send_time"
 CONF_AVOID_NAME: Final = "avoid_name"
+CONF_PRONUNCIATIONS: Final = "pronunciations"
 CONF_SCREEN_ACTIVITY: Final = "screen_activity"
 CONF_ACTIVITY_PORT: Final = "activity_port"
 
@@ -55,6 +56,8 @@ DEFAULT_WORKING_PHRASE: Final = "One moment."
 DEFAULT_SEND_TIME: Final = True
 # Replies do not say the assistant's name aloud: an Echo with microWakeWord hears itself and wakes.
 DEFAULT_AVOID_NAME: Final = True
+# One `written: spoken` per line (cleanup.parse_say_as), for words the TTS voice gets wrong.
+DEFAULT_PRONUNCIATIONS: Final = ""
 DEFAULT_SCREEN_ACTIVITY: Final = ACTIVITY_PROFILE
 DEFAULT_ACTIVITY_PORT: Final = 8660
 
@@ -70,6 +73,7 @@ DEFAULT_OPTIONS: Final = {
     CONF_WORKING_PHRASE: DEFAULT_WORKING_PHRASE,
     CONF_SEND_TIME: DEFAULT_SEND_TIME,
     CONF_AVOID_NAME: DEFAULT_AVOID_NAME,
+    CONF_PRONUNCIATIONS: DEFAULT_PRONUNCIATIONS,
     CONF_SCREEN_ACTIVITY: DEFAULT_SCREEN_ACTIVITY,
     CONF_ACTIVITY_PORT: DEFAULT_ACTIVITY_PORT,
 }
