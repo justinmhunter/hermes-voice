@@ -106,6 +106,39 @@ _STATES = {
 }  # fmt: skip
 _PLACE_STATE = re.compile(r"\b([A-Z][a-z]+), (" + "|".join(_STATES) + r")\b(?![-'\u2019])")
 
+# A day of the month is said as an ordinal: "December 3" (or "Dec. 3", "December 3rd") is "December third",
+# not "December three"; "on the 3rd" is "on the third". Not a time ("Dec 3:00") or a year ("May 2026").
+_MONTHS = {
+    "Jan": "January", "Feb": "February", "Mar": "March", "Apr": "April", "Jun": "June", "Jul": "July",
+    "Aug": "August", "Sep": "September", "Sept": "September", "Oct": "October", "Nov": "November",
+    "Dec": "December",
+}  # fmt: skip
+_ORDINALS = (
+    "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth", "eleventh",
+    "twelfth", "thirteenth", "fourteenth", "fifteenth", "sixteenth", "seventeenth", "eighteenth", "nineteenth",
+    "twentieth", "twenty-first", "twenty-second", "twenty-third", "twenty-fourth", "twenty-fifth", "twenty-sixth",
+    "twenty-seventh", "twenty-eighth", "twenty-ninth", "thirtieth", "thirty-first",
+)  # fmt: skip
+_MONTH_DAY = re.compile(
+    r"\b(January|February|March|April|May|June|July|August|September|October|November|December|"
+    + "|".join(_MONTHS)
+    + r")\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b(?![:\d])"
+)
+_THE_DAY = re.compile(r"\b([Tt]he)\s+(\d{1,2})(?:st|nd|rd|th)\b")
+
+
+def _month_day(m: re.Match[str]) -> str:
+    day = int(m.group(2))
+    if not 1 <= day <= 31:
+        return m.group(0)
+    return f"{_MONTHS.get(m.group(1), m.group(1))} {_ORDINALS[day - 1]}"
+
+
+def _the_day(m: re.Match[str]) -> str:
+    day = int(m.group(2))
+    return f"{m.group(1)} {_ORDINALS[day - 1]}" if 1 <= day <= 31 else m.group(0)
+
+
 SayAs = tuple[tuple[re.Pattern[str], str], ...]
 
 
@@ -130,10 +163,12 @@ def parse_say_as(text: str | None) -> SayAs:
 
 
 def say_as(text: str, pronunciations: SayAs = ()) -> str:
-    """Units and abbreviations, states after a place, then the Pronunciations option."""
+    """Units and abbreviations, states after a place, days of the month, then the Pronunciations option."""
     for pattern, spoken in _SAY_RULES:
         text = pattern.sub(spoken, text)
     text = _PLACE_STATE.sub(lambda m: f"{m.group(1)}, {_STATES[m.group(2)]}", text)
+    text = _MONTH_DAY.sub(_month_day, text)
+    text = _THE_DAY.sub(_the_day, text)
     for pattern, spoken in pronunciations:
         text = pattern.sub(spoken.replace("\\", "\\\\"), text)  # taken literally, backslashes too
     return text
@@ -144,7 +179,7 @@ def clean_for_voice(text: str, unsay_name: bool = True, pronunciations: SayAs = 
 
     Code blocks are dropped (they cannot be read aloud). URLs become the word "link"
     (a markdown link keeps its label). Table rows become comma-separated sentences.
-    "54°F" becomes "54 degrees" (_SAY_RULES), "Phoenix, AZ" "Phoenix, Arizona", and `pronunciations`
+    "54°F" becomes "54 degrees" (_SAY_RULES), "Phoenix, AZ" "Phoenix, Arizona", "December 3" "December third", and `pronunciations`
     (parse_say_as) swap in how a word is said. Offers like "Anything else?" are dropped (_OFFER).
     """
     if not text:
@@ -225,8 +260,8 @@ def unsay_wake_word(text: str) -> str:
 
 
 # Sentence ends and paragraph breaks. Single line breaks are left to clean_for_voice, which
-# joins list items and table rows into sentences.
-_BOUNDARY = re.compile(r"[.!?](?=\s)|\n\s*\n")
+# joins list items and table rows into sentences. A month's abbreviation ("Dec. 4") doesn't end a sentence.
+_BOUNDARY = re.compile(r"(?:" + "".join(rf"(?<!\b{abbr})" for abbr in _MONTHS) + r"\.|[!?])(?=\s)|\n\s*\n")
 
 
 class VoiceChunker:

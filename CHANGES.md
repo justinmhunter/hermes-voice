@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A day of the month is said as an ordinal: "December 3" (or "Dec. 3", "December 3rd") is "December third",
+  not "December three", and "on the 22nd" is "on the twenty-second". Times ("Dec 3:00") and years ("May 2026")
+  are left alone. A month's abbreviation ("Dec. 4") no longer ends a streamed sentence early.
 - Voice cleanup drops offers and sign-offs from spoken replies ("Is there anything else you'd like to add?",
   "Would you like to hear more?", "Let me know if…", "Have a great evening!"). A reply that ends in a question
   reopens the satellite's microphone, so each offer started another turn ("No." -> another offer). Real

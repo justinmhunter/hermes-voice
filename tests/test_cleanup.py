@@ -160,3 +160,33 @@ def test_offers_dropped_when_streamed() -> None:
         chunker.feed("else you need? "),
     ]
     assert [*spoken, chunker.flush()] == ["Eggs are on the list.", "", "", ""]
+
+
+@pytest.mark.parametrize(
+    ("written", "spoken"),
+    [
+        (
+            "Tomorrow, Thursday, December 3, has two events.",
+            "Tomorrow, Thursday, December third, has two events.",
+        ),
+        ("It's on Dec. 21.", "It's on December twenty-first."),
+        ("Due December 3rd.", "Due December third."),
+        ("From May 1 to May 31.", "From May first to May thirty-first."),
+        ("See you on the 22nd.", "See you on the twenty-second."),
+        ("Back in May 2026.", "Back in May 2026."),
+        ("December 32 isn't a day.", "December 32 isn't a day."),
+        ("Lakers 114, Warriors 107.", "Lakers 114, Warriors 107."),
+    ],
+)
+def test_day_of_month_is_ordinal(written: str, spoken: str) -> None:
+    assert clean_for_voice(written) == spoken
+
+
+def test_day_of_month_when_streamed() -> None:
+    """A date that arrives in pieces ("Dec." then "4") is still said as one."""
+    chunker = VoiceChunker(True)
+    text = "Tomorrow, Thursday, December 3, has two events. Then Dec. 4 is clear."
+    spoken = [chunker.feed(piece + " ") for piece in text.split(" ")] + [chunker.flush()]
+    assert " ".join(s for s in spoken if s) == (
+        "Tomorrow, Thursday, December third, has two events. Then December fourth is clear."
+    )
