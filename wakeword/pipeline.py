@@ -153,9 +153,10 @@ def _synthesize(work: Path, phrases: list[str], total: int, batch: int, out: Pat
     log(f"generate: {n} {tag} clips in {out}")
 
 
-def stage_generate(work: Path, phrases: list[str], samples: int, batch: int, near: int) -> None:
+def stage_generate(work: Path, phrases: list[str], samples: int, batch: int, near: int,
+                   near_misses: list[str] | None = None) -> None:
     _synthesize(work, phrases, samples, batch, work / "sets" / "positive", "positive")
-    _synthesize(work, NEAR_MISSES, near, batch, work / "sets" / "near_miss", "near_miss")
+    _synthesize(work, near_misses or NEAR_MISSES, near, batch, work / "sets" / "near_miss", "near_miss")
 
 
 # ------------------------------------------------------------------------------------------- prepare --
@@ -225,8 +226,8 @@ def _link_all(files: list[Path], out_dir: Path) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     for f in files:
         dst = out_dir / f"{f.parent.name}_{f.name}"
-        if not dst.exists():
-            dst.symlink_to(f)
+        if not dst.is_symlink() and not dst.exists():  # two rooms can share a name: the first is kept
+            dst.symlink_to(f.resolve())
 
 
 def stage_prepare(work: Path, limit: int | None, my_voice: Path | None) -> None:
@@ -572,19 +573,20 @@ def stage_evaluate(work: Path, cutoffs: list[float], model: Path | None = None, 
 # -------------------------------------------------------------------------------------------- export --
 
 
-def stage_export(work: Path, out: Path, cutoff: float, arena: int, run_name: str = "hey_hermes") -> None:
+def stage_export(work: Path, out: Path, cutoff: float, arena: int, run_name: str = "hey_hermes",
+                 name: str = "hey_hermes", label: str = "Hey Hermes") -> None:
     src = _model_path(work, run_name)
     if not src.exists():
         sys.exit(f"export: no trained model at {src}")
     out.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(src, out / "hey_hermes.tflite")
-    manifest = {"type": "micro", "wake_word": "Hey Hermes", "author": "hermes-voice contributors",
-                "website": "https://github.com/majorminorlabs/hermes-voice", "model": "hey_hermes.tflite",
+    shutil.copy2(src, out / f"{name}.tflite")
+    manifest = {"type": "micro", "wake_word": label, "author": "hermes-voice contributors",
+                "website": "https://github.com/majorminorlabs/hermes-voice", "model": f"{name}.tflite",
                 "trained_languages": ["en"], "version": 2,
                 "micro": {"probability_cutoff": cutoff, "feature_step_size": 10, "sliding_window_size": 5,
                           "tensor_arena_size": arena, "minimum_esphome_version": "2024.7.0"}}
-    (out / "hey_hermes.json").write_text(json.dumps(manifest, indent=2) + "\n")
-    log(f"export: {out / 'hey_hermes.tflite'} + hey_hermes.json")
+    (out / f"{name}.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    log(f"export: {out / f'{name}.tflite'} + {name}.json")
 
 
 def main() -> None:
@@ -605,18 +607,23 @@ def main() -> None:
     p.add_argument("--only", action="append", choices=FEATURE_SETS, help="features: just these sets")
     p.add_argument("--shard", help=argparse.SUPPRESS)  # k/n: one part of the speech set (run by features itself)
     p.add_argument("--phrase", action="append", help="phrase(s) to synthesize; default: hey hermes + phonetic variants")
+    p.add_argument("--near-miss", action="append",
+                   help="phrase(s) that must not wake it, synthesized as negatives; default: the hey hermes ones")
+    p.add_argument("--name", default="hey_hermes", help="export: file name of the model and manifest (no extension)")
+    p.add_argument("--label", default="Hey Hermes", help="export: the wake word as the device shows it")
     p.add_argument("--cutoff", type=float, default=0.9, help="probability_cutoff written to the manifest")
     p.add_argument("--cutoffs", default="0.5,0.6,0.7,0.8,0.85,0.9,0.95", help="evaluate: cutoffs to report")
     p.add_argument("--model", type=Path, help="evaluate: another .tflite (e.g. the previous model) instead of the new one")
     p.add_argument("--arena", type=int, default=30000,
                    help="tensor_arena_size for the manifest (hey_jarvis, same architecture, uses 22860; headroom added)")
     a = p.parse_args()
+    a.work = a.work.resolve()  # links into the work folder must not depend on where this was started
     a.work.mkdir(parents=True, exist_ok=True)
     s = a.stage
     if s in ("download", "all"):
         stage_download(a.work)
     if s in ("generate", "all"):
-        stage_generate(a.work, a.phrase or DEFAULT_PHRASES, a.samples, a.batch, a.near_misses)
+        stage_generate(a.work, a.phrase or DEFAULT_PHRASES, a.samples, a.batch, a.near_misses, a.near_miss)
     if s in ("prepare", "all"):
         stage_prepare(a.work, a.limit, a.my_voice)
     if s in ("features", "all"):
@@ -629,7 +636,7 @@ def main() -> None:
         model = a.model or _model_path(a.work, a.run)
         stage_evaluate(a.work, cut, model, f"evaluation-{a.model.stem if a.model else a.run}.json")
     if s in ("export", "all"):
-        stage_export(a.work, a.out, a.cutoff, a.arena, a.run)
+        stage_export(a.work, a.out, a.cutoff, a.arena, a.run, a.name, a.label)
 
 
 if __name__ == "__main__":
