@@ -226,8 +226,8 @@ def _link_all(files: list[Path], out_dir: Path) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     for f in files:
         dst = out_dir / f"{f.parent.name}_{f.name}"
-        if not dst.exists():
-            dst.symlink_to(f)
+        if not dst.is_symlink() and not dst.exists():  # two rooms can share a name: the first is kept
+            dst.symlink_to(f.resolve())
 
 
 def stage_prepare(work: Path, limit: int | None, my_voice: Path | None) -> None:
@@ -617,6 +617,7 @@ def main() -> None:
     p.add_argument("--arena", type=int, default=30000,
                    help="tensor_arena_size for the manifest (hey_jarvis, same architecture, uses 22860; headroom added)")
     a = p.parse_args()
+    a.work = a.work.resolve()  # links into the work folder must not depend on where this was started
     a.work.mkdir(parents=True, exist_ok=True)
     s = a.stage
     if s in ("download", "all"):
