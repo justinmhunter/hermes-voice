@@ -86,6 +86,14 @@ def test_name_swap_can_be_off() -> None:
         ("From 7:00\u20138:00 PM; 12:00 left.", "From 7 o'clock to 8 PM; 12:00 left."),
         ("49ers (10-1) @ Giants (7-3-1).", "49ers (10 and 1) @ Giants (7, 3 and 1)."),
         (
+            "Trailing the Jazz 107-114. Open 9-5. The Giants are 7-3-1.",
+            "Trailing the Jazz 107 to 114. Open 9 to 5. The Giants are 7, 3 and 1.",
+        ),
+        (
+            "On 2026-12-01 call 555-123-4567 about COVID-19 on I-80.",
+            "On 2026-12-01 call 555-123-4567 about COVID-19 on I-80.",
+        ),
+        (
             "At 211 Beale St @ Howard St, High St & Park Ave.",
             "At 211 Beale Street @ Howard Street, High Street & Park Avenue.",
         ),
@@ -116,3 +124,69 @@ def test_pronunciations_option() -> None:
     )
     chunker = VoiceChunker(True, True, say)
     assert chunker.feed("Tucson is sunny. ") == "Toosahn is sunny."
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (
+            "The list has Caesar Dressing and Eggs. Is there anything else you'd like to add or remove?",
+            "The list has Caesar Dressing and Eggs.",
+        ),
+        ("Here are four headlines. Would you like to hear the rest?", "Here are four headlines."),
+        ("Okay, let me know if you need any more help. Have a great evening!", ""),
+        ("Done. Anything else? Do you want me to add milk too?", "Done."),
+        (
+            "Which room? The rooms are Kitchen and Studio, or the whole house.",
+            "Which room? The rooms are Kitchen and Studio, or the whole house.",
+        ),
+        (
+            "I'd like to help, but I can't check that from here.",
+            "I'd like to help, but I can't check that from here.",
+        ),
+    ],
+)
+def test_offers_dropped(raw: str, expected: str) -> None:
+    """Offers and sign-offs aren't spoken (a trailing question reopens the mic); real questions are."""
+    assert clean_for_voice(raw) == expected
+
+
+def test_offers_dropped_when_streamed() -> None:
+    """An offer that arrives in pieces is dropped once its sentence is complete."""
+    chunker = VoiceChunker(True)
+    spoken = [
+        chunker.feed("Eggs are on the list. "),
+        chunker.feed("Is there anything "),
+        chunker.feed("else you need? "),
+    ]
+    assert [*spoken, chunker.flush()] == ["Eggs are on the list.", "", "", ""]
+
+
+@pytest.mark.parametrize(
+    ("written", "spoken"),
+    [
+        (
+            "Tomorrow, Thursday, December 3, has two events.",
+            "Tomorrow, Thursday, December third, has two events.",
+        ),
+        ("It's on Dec. 21.", "It's on December twenty-first."),
+        ("Due December 3rd.", "Due December third."),
+        ("From May 1 to May 31.", "From May first to May thirty-first."),
+        ("See you on the 22nd.", "See you on the twenty-second."),
+        ("Back in May 2026.", "Back in May 2026."),
+        ("December 32 isn't a day.", "December 32 isn't a day."),
+        ("Lakers 114, Warriors 107.", "Lakers 114, Warriors 107."),
+    ],
+)
+def test_day_of_month_is_ordinal(written: str, spoken: str) -> None:
+    assert clean_for_voice(written) == spoken
+
+
+def test_day_of_month_when_streamed() -> None:
+    """A date that arrives in pieces ("Dec." then "4") is still said as one."""
+    chunker = VoiceChunker(True)
+    text = "Tomorrow, Thursday, December 3, has two events. Then Dec. 4 is clear."
+    spoken = [chunker.feed(piece + " ") for piece in text.split(" ")] + [chunker.flush()]
+    assert " ".join(s for s in spoken if s) == (
+        "Tomorrow, Thursday, December third, has two events. Then December fourth is clear."
+    )

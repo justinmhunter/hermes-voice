@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- A day of the month is said as an ordinal: "December 3" (or "Dec. 3", "December 3rd") is "December third",
+  not "December three", and "on the 22nd" is "on the twenty-second". Times ("Dec 3:00") and years ("May 2026")
+  are left alone. A month's abbreviation ("Dec. 4") no longer ends a streamed sentence early.
+- Voice cleanup drops offers and sign-offs from spoken replies ("Is there anything else you'd like to add?",
+  "Would you like to hear more?", "Let me know if…", "Have a great evening!"). A reply that ends in a question
+  reopens the satellite's microphone, so each offer started another turn ("No." -> another offer). Real
+  questions ("Which room?") are kept. A score's plain hyphen ("trailing 107-114") is now "to", and a 3-part
+  record without parentheses ("7-3-1") is "7, 3 and 1"; dates and phone numbers are left alone.
 - Spoken replies say things the way people do. Voice cleanup now turns "54°F" into "54 degrees" (not "degrees
   eff"), "7:00 PM" into "7 PM" and "7:08" into "7 oh 8" (not "zero zero", "zero eight"), "mph", "min" and "h"
   into words, "vs" into "versus", "w/" into "with", a time range's dash into "to", a team's record "(10-1)"

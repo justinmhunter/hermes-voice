@@ -40,7 +40,7 @@ def _table_row(line: str) -> str | None:
 # Written one way, said another: what a TTS engine reads wrong. "7:00 PM" is "7 PM" and "7:08" "7 oh 8" (not
 # "zero zero", "zero eight"), "54°F" is "54 degrees" (not "degrees eff"),
 # "mph", "min" and "h" are spelled out, "vs" isn't "vee ess", "w/" isn't "double-u slash", a time range's dash
-# is "to" (it's dropped), a team's record "(10-1)" is "10 and 1" (not "10 dash 1"), "High St" isn't "High
+# is "to" (it's dropped), so is a score's hyphen ("107-114"), a team's record "(10-1)" is "10 and 1" (not "10 dash 1"), "High St" isn't "High
 # Saint", "1/2" is "half" and a slash between words is a pause.
 _SAY_RULES = (
     (re.compile(r"(\d(?:\s?[AaPp]\.?[Mm]\b\.?)?)\s*[\u2013\u2014]\s*(?=\d)"), r"\1 to "),
@@ -61,6 +61,10 @@ _SAY_RULES = (
     (re.compile(r"\bw/\s*", re.IGNORECASE), "with "),
     (re.compile(r"\((\d{1,3})-(\d{1,3})-(\d{1,3})\)"), r"(\1, \2 and \3)"),
     (re.compile(r"\((\d{1,3})-(\d{1,3})\)"), r"(\1 and \2)"),
+    # A score or range with a plain hyphen ("trailing 107-114", "open 9-5") is "to", not "dash". Not a date
+    # (2026-12-01), a phone number or a 3-part record: no digit, hyphen or slash on either side.
+    (re.compile(r"(?<![\d\-/.,:])(\d{1,2})-(\d{1,2})-(\d{1,2})(?![\-\d/])"), r"\1, \2 and \3"),
+    (re.compile(r"(?<![\d\-/.,:])(\d{1,3})-(\d{1,3})(?![\-\d/])"), r"\1 to \2"),
     (re.compile(r"\b([A-Z][a-z]+) St\b(?!\.? [A-Z][a-z])"), r"\1 Street"),
     (re.compile(r"\b([A-Z][a-z]+) Ave\b"), r"\1 Avenue"),
     (re.compile(r"\b([A-Z][a-z]+) Blvd\b"), r"\1 Boulevard"),
@@ -68,6 +72,24 @@ _SAY_RULES = (
     (re.compile(r"(?<![\d/])(?:1/2|\u00bd)(?![\d/])"), "half"),
     (re.compile(r"(?<=[A-Za-z])\s*/\s*(?=[A-Za-z])"), ", "),
 )
+# Offers and sign-offs a small model tacks on ("Is there anything else you'd like to add?", "Would you like to
+# hear more?", "Let me know if you need anything", "Have a great evening!"): on a speaker they're worse than
+# useless, because a reply that ends in a question reopens the microphone and the conversation loops ("No." ->
+# another offer). Dropped from what's spoken; a real question ("Which room?") is kept.
+_OFFER = re.compile(
+    r"(?:^|(?<=[.!?]\s))\s*(?:(?:okay|ok|alright|all right|sure|great)[,!.]?\s+)?"
+    r"(?:is there (?:anything|something) else|anything else|would you like|do you (?:want|need) (?:me|anything|to|any|more)|"
+    r"can i (?:help|do)|(?:how )?(?:else )?can i help|let me know if|feel free to|if you need anything|"
+    r"if there's anything else|have a (?:great|good|nice|wonderful|lovely))\b[^.!?]*[.!?]?",
+    re.IGNORECASE,
+)
+
+
+def drop_offers(text: str) -> str:
+    """Remove offers and sign-offs (_OFFER) from spoken text."""
+    return _SPACES.sub(" ", _OFFER.sub("", text)).strip()
+
+
 # A state after a place ("Phoenix, AZ") is read as a word ("az", "kah"): say the state. OK is left alone
 # ("Sure, OK").
 _STATES = {
@@ -83,6 +105,39 @@ _STATES = {
     "VA": "Virginia", "WA": "Washington", "WV": "West Virginia", "WI": "Wisconsin", "WY": "Wyoming",
 }  # fmt: skip
 _PLACE_STATE = re.compile(r"\b([A-Z][a-z]+), (" + "|".join(_STATES) + r")\b(?![-'\u2019])")
+
+# A day of the month is said as an ordinal: "December 3" (or "Dec. 3", "December 3rd") is "December third",
+# not "December three"; "on the 3rd" is "on the third". Not a time ("Dec 3:00") or a year ("May 2026").
+_MONTHS = {
+    "Jan": "January", "Feb": "February", "Mar": "March", "Apr": "April", "Jun": "June", "Jul": "July",
+    "Aug": "August", "Sep": "September", "Sept": "September", "Oct": "October", "Nov": "November",
+    "Dec": "December",
+}  # fmt: skip
+_ORDINALS = (
+    "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth", "eleventh",
+    "twelfth", "thirteenth", "fourteenth", "fifteenth", "sixteenth", "seventeenth", "eighteenth", "nineteenth",
+    "twentieth", "twenty-first", "twenty-second", "twenty-third", "twenty-fourth", "twenty-fifth", "twenty-sixth",
+    "twenty-seventh", "twenty-eighth", "twenty-ninth", "thirtieth", "thirty-first",
+)  # fmt: skip
+_MONTH_DAY = re.compile(
+    r"\b(January|February|March|April|May|June|July|August|September|October|November|December|"
+    + "|".join(_MONTHS)
+    + r")\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b(?![:\d])"
+)
+_THE_DAY = re.compile(r"\b([Tt]he)\s+(\d{1,2})(?:st|nd|rd|th)\b")
+
+
+def _month_day(m: re.Match[str]) -> str:
+    day = int(m.group(2))
+    if not 1 <= day <= 31:
+        return m.group(0)
+    return f"{_MONTHS.get(m.group(1), m.group(1))} {_ORDINALS[day - 1]}"
+
+
+def _the_day(m: re.Match[str]) -> str:
+    day = int(m.group(2))
+    return f"{m.group(1)} {_ORDINALS[day - 1]}" if 1 <= day <= 31 else m.group(0)
+
 
 SayAs = tuple[tuple[re.Pattern[str], str], ...]
 
@@ -108,10 +163,12 @@ def parse_say_as(text: str | None) -> SayAs:
 
 
 def say_as(text: str, pronunciations: SayAs = ()) -> str:
-    """Units and abbreviations, states after a place, then the Pronunciations option."""
+    """Units and abbreviations, states after a place, days of the month, then the Pronunciations option."""
     for pattern, spoken in _SAY_RULES:
         text = pattern.sub(spoken, text)
     text = _PLACE_STATE.sub(lambda m: f"{m.group(1)}, {_STATES[m.group(2)]}", text)
+    text = _MONTH_DAY.sub(_month_day, text)
+    text = _THE_DAY.sub(_the_day, text)
     for pattern, spoken in pronunciations:
         text = pattern.sub(spoken.replace("\\", "\\\\"), text)  # taken literally, backslashes too
     return text
@@ -122,8 +179,8 @@ def clean_for_voice(text: str, unsay_name: bool = True, pronunciations: SayAs = 
 
     Code blocks are dropped (they cannot be read aloud). URLs become the word "link"
     (a markdown link keeps its label). Table rows become comma-separated sentences.
-    "54°F" becomes "54 degrees" (_SAY_RULES), "Phoenix, AZ" "Phoenix, Arizona", and `pronunciations`
-    (parse_say_as) swap in how a word is said.
+    "54°F" becomes "54 degrees" (_SAY_RULES), "Phoenix, AZ" "Phoenix, Arizona", "December 3" "December third", and `pronunciations`
+    (parse_say_as) swap in how a word is said. Offers like "Anything else?" are dropped (_OFFER).
     """
     if not text:
         return ""
@@ -166,7 +223,7 @@ def clean_for_voice(text: str, unsay_name: bool = True, pronunciations: SayAs = 
     text = _SPACES.sub(" ", text)
     text = re.sub(r"\s+([.,!?;:])", r"\1", text)
     text = re.sub(r"([.!?])\.+", r"\1", text)
-    text = say_as(text, pronunciations).strip()
+    text = drop_offers(say_as(text, pronunciations))
     return unsay_wake_word(text) if unsay_name else text
 
 
@@ -203,8 +260,8 @@ def unsay_wake_word(text: str) -> str:
 
 
 # Sentence ends and paragraph breaks. Single line breaks are left to clean_for_voice, which
-# joins list items and table rows into sentences.
-_BOUNDARY = re.compile(r"[.!?](?=\s)|\n\s*\n")
+# joins list items and table rows into sentences. A month's abbreviation ("Dec. 4") doesn't end a sentence.
+_BOUNDARY = re.compile(r"(?:" + "".join(rf"(?<!\b{abbr})" for abbr in _MONTHS) + r"\.|[!?])(?=\s)|\n\s*\n")
 
 
 class VoiceChunker:
