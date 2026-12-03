@@ -87,7 +87,7 @@ def test_name_swap_can_be_off() -> None:
         ("49ers (10-1) @ Giants (7-3-1).", "49ers (10 and 1) @ Giants (7, 3 and 1)."),
         (
             "Trailing the Jazz 107-114. Open 9-5. The Giants are 7-3-1.",
-            "Trailing the Jazz 107 to 114. Open 9 to 5. The Giants are 7, 3 and 1.",
+            "Trailing the Jazz one hundred seven to one hundred fourteen. Open 9 to 5. The Giants are 7, 3 and 1.",
         ),
         (
             "On 2026-12-01 call 555-123-4567 about COVID-19 on I-80.",
@@ -175,7 +175,7 @@ def test_offers_dropped_when_streamed() -> None:
         ("See you on the 22nd.", "See you on the twenty-second."),
         ("Back in May 2026.", "Back in May 2026."),
         ("December 32 isn't a day.", "December 32 isn't a day."),
-        ("Lakers 114, Warriors 107.", "Lakers 114, Warriors 107."),
+        ("Lakers 114, Warriors 107.", "Lakers one hundred fourteen, Warriors one hundred seven."),
     ],
 )
 def test_day_of_month_is_ordinal(written: str, spoken: str) -> None:
@@ -190,3 +190,25 @@ def test_day_of_month_when_streamed() -> None:
     assert " ".join(s for s in spoken if s) == (
         "Tomorrow, Thursday, December third, has two events. Then December fourth is clear."
     )
+
+
+@pytest.mark.parametrize(
+    ("written", "spoken"),
+    [
+        ("Bucks 114, Knicks 103.", "Bucks one hundred fourteen, Knicks one hundred three."),
+        ("Lakers 129, Pelicans 123.", "Lakers one hundred twenty-nine, Pelicans one hundred twenty-three."),
+        ("Trailing 107-114.", "Trailing one hundred seven to one hundred fourteen."),
+        ("It's 104°F.", "It's one hundred four degrees."),
+        ("Pistons 97, Grizzlies 89.", "Pistons 97, Grizzlies 89."),
+        ("It costs $129.", "It costs $129."),
+        ("Up 1.125 points, 1,250 people.", "Up 1.125 points, 1,250 people."),
+        ("Call 555-123-4567.", "Call 555-123-4567."),
+        ("A 125% rise.", "A 125% rise."),
+        ("The 101st time, in 2026.", "The 101st time, in 2026."),
+        ("Exactly 100.", "Exactly one hundred."),
+        ("Room 310 and 999 more.", "Room three hundred ten and nine hundred ninety-nine more."),
+        ("At 211 Beale Street.", "At 211 Beale Street."),
+    ],
+)
+def test_hundreds_in_words(written: str, spoken: str) -> None:
+    assert clean_for_voice(written) == spoken
