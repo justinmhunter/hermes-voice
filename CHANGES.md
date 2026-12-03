@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A number from 100 to 999 is said in words ("Bucks 114" -> "Bucks one hundred fourteen"): Piper's phonemizer
+  runs "one hundred" together into one word for digits, which the voice slurred. Prices, decimals, thousands,
+  times, phone numbers, percents, ordinals, years and addresses ("211 Beale Street") are left alone.
 - A day of the month is said as an ordinal: "December 3" (or "Dec. 3", "December 3rd") is "December third",
   not "December three", and "on the 22nd" is "on the twenty-second". Times ("Dec 3:00") and years ("May 2026")
   are left alone. A month's abbreviation ("Dec. 4") no longer ends a streamed sentence early.

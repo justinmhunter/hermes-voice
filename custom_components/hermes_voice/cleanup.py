@@ -134,6 +134,28 @@ def _month_day(m: re.Match[str]) -> str:
     return f"{_MONTHS.get(m.group(1), m.group(1))} {_ORDINALS[day - 1]}"
 
 
+# A number from 100 to 999 is said in words ("114" -> "one hundred fourteen"): Piper's phonemizer runs
+# "one hundred" together into one word for digits, which the voice slurs ("Bucks 114, Knicks 103").
+# Not a price ($129), a decimal or a thousands group (1.129, 1,129), a time (2:37), a phone number or range
+# (555-123), a percent (125%), an ordinal (101st), a longer number, or an address ("211 Beale Street",
+# said "two eleven").
+_ONES = ("", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
+         "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen")  # fmt: skip
+_TENS = ("", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety")
+_HUNDREDS = re.compile(r"(?<![\d$£€.,:/#\-])\b([1-9]\d\d)\b(?![.,:/]\d|%|-\d|\s+[A-Z][a-z])")
+
+
+def _hundreds(m: re.Match[str]) -> str:
+    n = int(m.group(1))
+    words = f"{_ONES[n // 100]} hundred"
+    rest = n % 100
+    if rest >= 20:
+        words += f" {_TENS[rest // 10]}" + (f"-{_ONES[rest % 10]}" if rest % 10 else "")
+    elif rest:
+        words += f" {_ONES[rest]}"
+    return words
+
+
 def _the_day(m: re.Match[str]) -> str:
     day = int(m.group(2))
     return f"{m.group(1)} {_ORDINALS[day - 1]}" if 1 <= day <= 31 else m.group(0)
@@ -163,12 +185,13 @@ def parse_say_as(text: str | None) -> SayAs:
 
 
 def say_as(text: str, pronunciations: SayAs = ()) -> str:
-    """Units and abbreviations, states after a place, days of the month, then the Pronunciations option."""
+    """Units and abbreviations, states after a place, days of the month, numbers in the hundreds, then the Pronunciations option."""
     for pattern, spoken in _SAY_RULES:
         text = pattern.sub(spoken, text)
     text = _PLACE_STATE.sub(lambda m: f"{m.group(1)}, {_STATES[m.group(2)]}", text)
     text = _MONTH_DAY.sub(_month_day, text)
     text = _THE_DAY.sub(_the_day, text)
+    text = _HUNDREDS.sub(_hundreds, text)
     for pattern, spoken in pronunciations:
         text = pattern.sub(spoken.replace("\\", "\\\\"), text)  # taken literally, backslashes too
     return text
