@@ -44,6 +44,20 @@ MUSAN mixes licenses inside the corpus. `prepare` reads its `LICENSE` files and 
 BY, CC0, public domain or US government; NonCommercial, NoDerivatives and ShareAlike (which could reach the
 model) are left out, and so is anything unclear. Each decision is in `work/permissive/sets/musan_licenses.tsv`.
 
+## Another wake word
+
+The same pipeline trains any word. Give it phonetic spellings that make Piper say it the way you do
+(check them with Piper's phonemizer), near misses that must not wake it, a name for the files and the
+label the device shows, and its own `--work` folder (generated clips there are reused):
+
+```bash
+wakeword/train.sh --work wakeword/work/ilya --run ilya --name ilya --label "Ilya" --out wakeword/work/ilya_model \
+  --phrase "Ill ya" --phrase "Il ya" --phrase "Ill-yuh" --phrase "Ilya" \
+  --near-miss "will ya" --near-miss "kill ya" --near-miss "Ella" --near-miss "Leah" ...
+```
+
+A short word (two syllables) wakes by mistake more often than a longer one; more near misses help.
+
 ## The test
 
 `evaluate` checks the streaming quantized model, fed the way a device feeds it, on audio it never trained
