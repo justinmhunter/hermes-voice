@@ -66,6 +66,7 @@ This repo adds only the missing pieces:
 | `docs/changes-and-undo.md` | Everything Hermes Voice changes in Home Assistant, Hermes and on the Echo, and how to undo each. |
 | `docs/voice-profile.md` | How to set up a dedicated voice profile by hand (SOUL.md, tools, thinking effort, separate provider). |
 | `wakeword/` | Reproducible pipeline that trains a "hey hermes" microWakeWord model, plus the trained model (`wakeword/model/`). |
+| `voice/` | Makes a fast Piper voice from a short sample of any voice: clone it to record a training set, then fine-tune Piper on it (Apple Silicon). |
 
 Everything else is existing open-source work, used as-is; see [CREDITS.md](CREDITS.md).
 
