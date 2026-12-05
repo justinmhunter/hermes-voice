@@ -122,7 +122,7 @@ _ORDINALS = (
 _MONTH_DAY = re.compile(
     r"\b(January|February|March|April|May|June|July|August|September|October|November|December|"
     + "|".join(_MONTHS)
-    + r")\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b(?![:\d])"
+    + r")\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b(?!\d|:\d)"  # not a time ("May 5:30"); "December 5:" is a date
 )
 _THE_DAY = re.compile(r"\b([Tt]he)\s+(\d{1,2})(?:st|nd|rd|th)\b")
 

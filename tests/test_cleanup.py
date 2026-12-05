@@ -175,6 +175,11 @@ def test_offers_dropped_when_streamed() -> None:
         ("See you on the 22nd.", "See you on the twenty-second."),
         ("Back in May 2026.", "Back in May 2026."),
         ("December 32 isn't a day.", "December 32 isn't a day."),
+        (
+            "Today's calendar for Saturday, December 5:\n\n- Basketball.",
+            "Today's calendar for Saturday, December fifth: Basketball.",
+        ),
+        ("Meet May 5:30 PM.", "Meet May 5:30 PM."),
         ("Lakers 114, Warriors 107.", "Lakers one hundred fourteen, Warriors one hundred seven."),
     ],
 )
