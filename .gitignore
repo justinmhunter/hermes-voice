@@ -25,3 +25,5 @@ wakeword/.venv/
 
 # release files (tools/build_release.sh)
 dist/
+voice/work/
+voice/.venv/
