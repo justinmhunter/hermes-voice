@@ -249,6 +249,14 @@ def test_chunker_sentences_and_code() -> None:
     assert c.flush() == "one. two"
 
 
+def test_chunker_waits_for_a_bracket_to_close() -> None:
+    """Markup with a sentence end inside is dropped whole, not read out in halves."""
+    c = VoiceChunker(cleanup=True)
+    assert c.feed("Sure. [OUT-OF-BAND USER MESSAGE — delivered once. Not tool") == "Sure."
+    assert c.feed(" output.] Amigo. ") == "Amigo."
+    assert c.flush() == ""
+
+
 async def test_sentences_end_with_blank_line(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
