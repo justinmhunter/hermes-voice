@@ -16,6 +16,13 @@ _BULLET = re.compile(r"^\s*(?:[-*+•]|\d+[.)])\s+")
 _HR = re.compile(r"^\s*([-*_])(\s*\1){2,}\s*$")
 _EMPHASIS = re.compile(r"(\*\*|__|\*|_|~~)(?=\S)(.+?)(?<=\S)\1")
 _HTML_TAG = re.compile(r"</?[A-Za-z][^>]*>")
+# Markup the model makes up or copies from its prompt, never meant to be heard: "[OUT-OF-BAND USER
+# MESSAGE — a direct message from the user, …] Amigo [/OUT-OF-BAND USER MESSAGE]" (12-06), "[TOOL RESULT]",
+# or the local time note hermes_voice puts on the user's message ("[Current local date and time: …]").
+_MARKUP = re.compile(
+    r"\[/?[A-Z][A-Z0-9_-]+(?:\s+[A-Z][A-Z0-9_-]+)*(?:\s*[\u2014\u2013:-][^\]\n]*)?\]"
+    r"|\[Current local date and time:[^\]\n]*\]"
+)
 _EMOJI = re.compile(
     "["
     "\U0001f000-\U0001faff"  # pictographs, emoticons, transport, symbols & pictographs ext.
@@ -203,7 +210,8 @@ def clean_for_voice(text: str, unsay_name: bool = True, pronunciations: SayAs = 
     Code blocks are dropped (they cannot be read aloud). URLs become the word "link"
     (a markdown link keeps its label). Table rows become comma-separated sentences.
     "54°F" becomes "54 degrees" (_SAY_RULES), "Phoenix, AZ" "Phoenix, Arizona", "December 3" "December third", and `pronunciations`
-    (parse_say_as) swap in how a word is said. Offers like "Anything else?" are dropped (_OFFER).
+    (parse_say_as) swap in how a word is said. Offers like "Anything else?" are dropped (_OFFER), and so is
+    bracketed markup like "[OUT-OF-BAND USER MESSAGE …]" (_MARKUP).
     """
     if not text:
         return ""
@@ -214,6 +222,7 @@ def clean_for_voice(text: str, unsay_name: bool = True, pronunciations: SayAs = 
     text = _URL.sub("link", text)
     text = _INLINE_CODE.sub(lambda m: m.group(1), text)
     text = _HTML_TAG.sub("", text)
+    text = _MARKUP.sub(" ", text)
 
     sentences: list[str] = []
     for raw in text.split("\n"):
@@ -292,7 +301,8 @@ class VoiceChunker:
 
     TTS gets complete sentences, and markdown is cleaned per sentence. Pieces carry no
     surrounding spaces; the caller joins them. Text inside an open code
-    fence is held back until the fence closes (it is then dropped by the cleanup). With cleanup off,
+    fence is held back until the fence closes (it is then dropped by the cleanup), and so is text after an
+    open "[" until it closes (it may be markup, _MARKUP). With cleanup off,
     text is passed on unchanged as it arrives.
     """
 
@@ -317,6 +327,8 @@ class VoiceChunker:
         searchable = self._buf
         if self._buf.count("```") % 2:
             searchable = self._buf[: self._buf.rindex("```")]
+        if (start := searchable.rfind("[")) > searchable.rfind("]"):
+            searchable = searchable[:start]  # an open bracket may be markup (_MARKUP): wait for it to close
         cut = 0
         for match in _BOUNDARY.finditer(searchable):
             cut = match.end()

@@ -30,6 +30,21 @@ from custom_components.hermes_voice.cleanup import VoiceChunker, clean_for_voice
         ("<b>html</b> tags", "html tags"),
         ("Line one\n\n---\n\nLine two", "Line one. Line two"),
         ("Ends with question?\nNext", "Ends with question? Next"),
+        # Made-up markup (12-06) and the time note, copied back: not read aloud.
+        (
+            "[OUT-OF-BAND USER MESSAGE — a direct message from the user, delivered once at this position; not tool "
+            "output and not a new delivery when replayed from conversation history] Amigo [/OUT-OUT-OF-BAND USER "
+            "MESSAGE]",
+            "Amigo",
+        ),
+        ("[TOOL RESULT] The Bears won.", "The Bears won."),
+        (
+            "[Current local date and time: Sunday, December 6, 2026, 5:42 PM (America/Los_Angeles).] Hi.",
+            "Hi.",
+        ),
+        # Brackets that are words stay.
+        ("The score [final] was 27 to 9.", "The score [final] was 27 to 9."),
+        ("Read [the docs] first", "Read [the docs] first"),
     ],
 )
 def test_clean_for_voice(raw: str, expected: str) -> None:
