@@ -38,6 +38,9 @@ from .const import (
     MAX_HEADER_LEN,
 )
 from .screen import ScreenHub, async_get_hub
+from .stuck import decided, stuck, suspicious
+
+MAX_REMEMBERED = 50  # sessions whose last turn is kept, to spot an echo
 
 PARALLEL_UPDATES = 0
 
@@ -94,6 +97,7 @@ class HermesConversationEntity(conversation.ConversationEntity):
             model="Hermes Agent profile",
             entry_type=DeviceEntryType.SERVICE,
         )
+        self._last: dict[str, tuple[str, str]] = {}  # session -> its last turn (heard, said)
 
     @property
     def supports_streaming(self) -> bool:
@@ -181,7 +185,7 @@ class HermesConversationEntity(conversation.ConversationEntity):
         screen.start(user_input.text)
         if self._opt(CONF_STREAM):
             async for _content in chat_log.async_add_delta_content_stream(
-                user_input.agent_id, self._stream_deltas(request, session_id, screen)
+                user_input.agent_id, self._stream_deltas(request, user_input, screen)
             ):
                 pass
             screen.done()
@@ -189,6 +193,11 @@ class HermesConversationEntity(conversation.ConversationEntity):
 
         try:
             reply = await data.client.async_chat(**request)
+            if reason := stuck(user_input.text, reply.text, self._last.get(request["session_id"])):
+                request = await self._fresh_session(request, user_input, reason)
+                reply = await data.client.async_chat(**request)
+            session_id = request["session_id"]
+            self._remember(session_id, user_input.text, reply.text)
             screen.delta(reply.text)
             text = reply.text
             if self._opt(CONF_VOICE_CLEANUP):
@@ -225,6 +234,25 @@ class HermesConversationEntity(conversation.ConversationEntity):
             )
         return conversation.async_get_result_from_chat_log(user_input, chat_log)
 
+    def _remember(self, session_id: str, heard: str, said: str) -> None:
+        self._last.pop(session_id, None)
+        self._last[session_id] = (heard, said)
+        while len(self._last) > MAX_REMEMBERED:
+            del self._last[next(iter(self._last))]
+
+    async def _fresh_session(
+        self, request: dict[str, Any], user_input: conversation.ConversationInput, reason: str
+    ) -> dict[str, Any]:
+        """The session went bad (stuck.py): the same request, in a fresh session that later turns keep."""
+        old = request["session_id"]
+        fresh = await self.entry.runtime_data.sessions.async_fresh(old)
+        if hub := async_get_hub(self.hass):
+            hub.sessions[user_input.device_id] = fresh
+        LOGGER.warning(
+            "Hermes session %s looked stuck (%s); asking again in a fresh session %s", old, reason, fresh
+        )
+        return {**request, "session_id": fresh}
+
     def _log_failure(self, err: HermesError, session_id: str) -> None:
         kind = (
             "rate limited"
@@ -236,16 +264,20 @@ class HermesConversationEntity(conversation.ConversationEntity):
         LOGGER.warning("Hermes turn failed (%s, session %s): %s", kind, session_id, err)
 
     async def _stream_deltas(
-        self, request: dict[str, Any], session_id: str, screen: _Screen
+        self, request: dict[str, Any], user_input: conversation.ConversationInput, screen: _Screen
     ) -> AsyncIterator[conversation.AssistantContentDeltaDict | conversation.ToolResultContentDeltaDict]:
         """Turn Hermes' stream into chat log deltas.
 
         Tools Hermes runs itself are recorded as external tool calls. When a tool starts before
         anything was said, the working phrase is spoken first; text followed by a tool call makes
         the Assist pipeline start text-to-speech right away instead of after the whole reply.
+
+        A reply whose start could mean the session went bad (stuck.suspicious: "Fetching the
+        scores.", "I can't check that from here.", the last reply again) is held back. If a tool runs
+        after all, it's said and the turn goes on. If the reply ends without one and is stuck
+        (stuck.stuck), the same request goes to a fresh session, once, and only that answer is said.
         """
         whole_sentences = bool(self._opt(CONF_VOICE_CLEANUP))  # the chunker hands on whole sentences
-        chunker = VoiceChunker(whole_sentences, bool(self._opt(CONF_AVOID_NAME)), self._pronunciations())
         working_phrase = (self._opt(CONF_WORKING_PHRASE) or "").strip()
         role: str = "assistant"
         said_anything = False  # in this whole turn
@@ -276,58 +308,111 @@ class HermesConversationEntity(conversation.ConversationEntity):
             said_anything = answer_text = True
             return {"content": text.strip() + "\n\n"}
 
-        try:
-            async for event in self.entry.runtime_data.client.async_chat_stream(**request):
-                if isinstance(event, ToolEvent):
-                    screen.tool(event)
-                if isinstance(event, TextDelta):
-                    screen.delta(event.text)
-                    if piece := chunker.feed(event.text):
+        def out(pieces: list[str]) -> list[conversation.AssistantContentDeltaDict]:
+            return [*assistant(), *(say(p) for p in pieces)] if pieces else []
+
+        for attempt in (1, 2):
+            session_id = request["session_id"]
+            previous = self._last.get(session_id)
+            chunker = VoiceChunker(whole_sentences, bool(self._opt(CONF_AVOID_NAME)), self._pronunciations())
+            held = _Held(attempt == 1, whole_sentences, previous)  # only the first attempt is judged
+            try:
+                async for event in self.entry.runtime_data.client.async_chat_stream(**request):
+                    if isinstance(event, ToolEvent):
+                        screen.tool(event)
+                    if isinstance(event, TextDelta):
+                        screen.delta(event.text)
+                        if piece := chunker.feed(event.text):
+                            for d in out(held.add(piece)):
+                                yield d
+                    elif isinstance(event, ToolEvent) and event.running:
+                        if piece := chunker.flush():
+                            for d in out(held.add(piece)):
+                                yield d
+                        for d in out(held.release()):  # a tool ran: whatever came first was fine
+                            yield d
                         for d in assistant():
                             yield d
-                        yield say(piece)
-                elif isinstance(event, ToolEvent) and event.running:
-                    for d in assistant():
+                        if not said_anything and working_phrase:
+                            yield say(working_phrase)
+                        open_tools.add(event.tool_call_id)
+                        yield {
+                            "tool_calls": [
+                                llm.ToolInput(
+                                    id=event.tool_call_id,
+                                    tool_name=event.tool,
+                                    tool_args={"label": event.label},
+                                    external=True,
+                                )
+                            ]
+                        }
+                    elif isinstance(event, ToolEvent) and event.tool_call_id in open_tools:
+                        open_tools.discard(event.tool_call_id)
+                        role = "tool_result"
+                        yield {
+                            "role": "tool_result",
+                            "tool_call_id": event.tool_call_id,
+                            "tool_name": event.tool,
+                            "result": llm.ToolResult(data={"status": "completed"}),
+                        }
+                if piece := chunker.flush():
+                    for d in out(held.add(piece)):
                         yield d
-                    if piece := chunker.flush():
-                        yield say(piece)
-                    if not said_anything and working_phrase:
-                        yield say(working_phrase)
-                    open_tools.add(event.tool_call_id)
-                    yield {
-                        "tool_calls": [
-                            llm.ToolInput(
-                                id=event.tool_call_id,
-                                tool_name=event.tool,
-                                tool_args={"label": event.label},
-                                external=True,
-                            )
-                        ]
-                    }
-                elif isinstance(event, ToolEvent) and event.tool_call_id in open_tools:
-                    open_tools.discard(event.tool_call_id)
-                    role = "tool_result"
-                    yield {
-                        "role": "tool_result",
-                        "tool_call_id": event.tool_call_id,
-                        "tool_name": event.tool,
-                        "result": llm.ToolResult(data={"status": "completed"}),
-                    }
-            if piece := chunker.flush():
+            except HermesError as err:
+                self._log_failure(err, session_id)
+                screen.error(err)
+                for d in out(held.release()):
+                    yield d
                 for d in assistant():
                     yield d
-                yield say(piece)
-        except HermesError as err:
-            self._log_failure(err, session_id)
-            screen.error(err)
-            for d in assistant():
+                yield say(self._opt(CONF_FALLBACK_MESSAGE))
+                break
+            if attempt == 1 and held.judging and (reason := stuck(user_input.text, held.reply, previous)):
+                request = await self._fresh_session(request, user_input, reason)
+                screen.start(user_input.text)
+                continue
+            for d in out(held.release()):
                 yield d
-            yield say(self._opt(CONF_FALLBACK_MESSAGE))
+            self._remember(session_id, user_input.text, " ".join(held.said))
+            break
         if not answer_text:
             # The turn must end with something to say (e.g. Hermes stopped right after a tool).
             for d in assistant():
                 yield d
             yield say(self._opt(CONF_FALLBACK_MESSAGE))
+
+
+class _Held:
+    """One attempt's reply while its start is judged (_stream_deltas): pieces to say now, or held."""
+
+    def __init__(self, judging: bool, whole_sentences: bool, previous: tuple[str, str] | None) -> None:
+        self.judging = judging  # nothing said yet: the reply may still turn out stuck
+        self.to_end = False  # its start was suspicious: hold it all, unless a tool runs
+        self.pieces: list[str] = []
+        self.said: list[str] = []
+        self.sep = " " if whole_sentences else ""
+        self.previous = previous
+
+    @property
+    def reply(self) -> str:
+        return self.sep.join(self.pieces)
+
+    def add(self, piece: str) -> list[str]:
+        if not self.judging:
+            self.said.append(piece)
+            return [piece]
+        self.pieces.append(piece)
+        if not self.to_end and decided(self.reply):
+            if not suspicious(self.reply, self.previous):
+                return self.release()
+            self.to_end = True
+        return []
+
+    def release(self) -> list[str]:
+        self.judging = self.to_end = False
+        pieces, self.pieces = self.pieces, []
+        self.said.extend(pieces)
+        return pieces
 
 
 class _Screen:
@@ -339,6 +424,7 @@ class _Screen:
         self.text = ""  # the reply as Hermes wrote it, before voice cleanup: the screen shows it all
 
     def start(self, heard: str) -> None:
+        self.text = ""  # again when a stuck reply is asked again in a fresh session
         if self.hub:
             self.hub.turn_start(self.device_id, heard)
 

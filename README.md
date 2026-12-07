@@ -80,6 +80,12 @@ Everything else is existing open-source work, used as-is; see [CREDITS.md](CREDI
     5 minutes of silence.
   - `per_device`: `ha-dev-<device>-<window>`. One session per voice device, continued until it has been
     idle for `idle_reset_minutes` (default 30). Window state survives restarts.
+- **A session that goes bad starts over.** A small model copies its own earlier replies: after a few
+  misheard fragments it answered "Fetching today's NFL scores." four times without calling the tool. A reply
+  that runs no tool and only promises to look ("Fetching…", "Let me check."), refuses ("I can't check that
+  from here.") in a session with history, or repeats the last reply to something else is held back, and the
+  same request goes once to a fresh session, which later turns keep (`stuck.py`). "Let me check." followed
+  by a tool call is said as usual.
 - **Personality stays the profile's.** Hermes applies the profile's SOUL.md and long-term memory. hermes_voice
   adds one short "answer briefly, for speech" system message (configurable).
 - **No Home Assistant device control in v0.1.** Hermes gets no HA tools from this integration. To let the
