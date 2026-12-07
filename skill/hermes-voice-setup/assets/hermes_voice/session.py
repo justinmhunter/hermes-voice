@@ -17,7 +17,9 @@ from .const import (
 )
 
 _UNSAFE = re.compile(r"[^A-Za-z0-9_.:-]")
+_FRESH_SUFFIX = re.compile(r"-r\d+$")
 _SAVE_DELAY = 10
+_MAX_RENAMED = 50
 
 
 def _safe(part: str) -> str:
@@ -40,6 +42,9 @@ class SessionResolver:
     turns keep arriving less than ``idle_reset_minutes`` apart. Window state survives restarts
     (HA storage helper). Turns without a device (typed text, REST calls) use the HA user id,
     then the conversation id, as the "device".
+
+    Either way, a session that went bad (stuck.py) is swapped for a fresh one (``async_fresh``), and the
+    turns after it go to the fresh one too.
     """
 
     def __init__(
@@ -50,13 +55,41 @@ class SessionResolver:
         """Initialize the resolver."""
         self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, f"{STORAGE_KEY_PREFIX}.{entry_id}")
         self._windows: dict[str, dict[str, float]] = {}
+        self._renamed: dict[str, str] = {}  # a bad session -> the fresh one that replaced it
+        self._stamp = 0  # the last fresh session's, so two in the same millisecond differ
         self._loaded = False
 
     async def async_load(self) -> None:
         """Load window state."""
         data = await self._store.async_load()
         self._windows = dict((data or {}).get("windows", {}))
+        self._renamed = dict((data or {}).get("renamed", {}))
         self._loaded = True
+
+    def _save(self) -> None:
+        self._store.async_delay_save(
+            lambda: {"windows": self._windows, "renamed": self._renamed}, _SAVE_DELAY
+        )
+
+    def _current(self, session_id: str) -> str:
+        seen = set()
+        while session_id in self._renamed and session_id not in seen:
+            seen.add(session_id)
+            session_id = self._renamed[session_id]
+        return session_id
+
+    async def async_fresh(self, session_id: str) -> str:
+        """Replace a session that went bad with a new one, for this turn and the ones after it."""
+        if not self._loaded:
+            await self.async_load()
+        base = _FRESH_SUFFIX.sub("", session_id)
+        stamp = self._stamp = max(int(dt_util.utcnow().timestamp() * 1000), self._stamp + 1)
+        fresh = f"{base[: MAX_HEADER_LEN - 16]}-r{stamp}"
+        self._renamed[session_id] = fresh
+        while len(self._renamed) > _MAX_RENAMED:
+            del self._renamed[next(iter(self._renamed))]
+        self._save()
+        return fresh
 
     @property
     def windows(self) -> dict[str, dict[str, float]]:
@@ -82,10 +115,10 @@ class SessionResolver:
         idle_reset_minutes: float,
     ) -> str:
         """Return the session id for this turn and record the activity."""
-        if mode != SESSION_PER_DEVICE:
-            return conversation_session_id(conversation_id)
         if not self._loaded:
             await self.async_load()
+        if mode != SESSION_PER_DEVICE:
+            return self._current(conversation_session_id(conversation_id))
         key = self.device_key(device_id, user_id, conversation_id)
         now = dt_util.utcnow().timestamp()
         window = self._windows.get(key)
@@ -94,5 +127,5 @@ class SessionResolver:
         else:
             window = {"start": window["start"], "last": now}
         self._windows[key] = window
-        self._store.async_delay_save(lambda: {"windows": self._windows}, _SAVE_DELAY)
-        return f"ha-dev-{key}-{int(window['start'])}"[:MAX_HEADER_LEN]
+        self._save()
+        return self._current(f"ha-dev-{key}-{int(window['start'])}"[:MAX_HEADER_LEN])
