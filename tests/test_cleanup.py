@@ -98,7 +98,11 @@ def test_name_swap_can_be_off() -> None:
         ("From 1:25 PM\u20134:40 PM, or 3\u20135 days.", "From 1:25 PM to 4:40 PM, or 3 to 5 days."),
         ("It's a 12 min drive.", "It's a 12 minute drive."),
         ("At 7:00 PM, 7:08 AM, 10:05 pm and 9:30 AM.", "At 7 PM, 7 oh 8 AM, 10 oh 5 pm and 9:30 AM."),
-        ("From 7:00\u20138:00 PM; 12:00 left.", "From 7 o'clock to 8 PM; 12:00 left."),
+        ("From 7:00\u20138:00 PM; 12:00 left.", "From 7 o'clock to 8 PM; 12 minutes left."),
+        (
+            "Hornets 70, Knicks 67, live, 8:00 left in the 3rd quarter; 1:00 remaining; 4:52 left.",
+            "Hornets 70, Knicks 67, live, 8 minutes left in the third quarter; 1 minute remaining; 4:52 left.",
+        ),
         ("49ers (10-1) @ Giants (7-3-1).", "49ers (10 and 1) @ Giants (7, 3 and 1)."),
         (
             "Trailing the Jazz 107-114. Open 9-5. The Giants are 7-3-1.",
