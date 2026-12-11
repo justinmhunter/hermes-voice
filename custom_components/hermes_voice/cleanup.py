@@ -45,7 +45,7 @@ def _table_row(line: str) -> str | None:
 
 
 # Written one way, said another: what a TTS engine reads wrong. "7:00 PM" is "7 PM" and "7:08" "7 oh 8" (not
-# "zero zero", "zero eight"), "54°F" is "54 degrees" (not "degrees eff"),
+# "zero zero", "zero eight"), a game clock's "8:00 left" is "8 minutes left" (not "8 o'clock left"), "54°F" is "54 degrees" (not "degrees eff"),
 # "mph", "min" and "h" are spelled out, "vs" isn't "vee ess", "w/" isn't "double-u slash", a time range's dash
 # is "to" (it's dropped), so is a score's hyphen ("107-114"), a team's record "(10-1)" is "10 and 1" (not "10 dash 1"), "High St" isn't "High
 # Saint", "1/2" is "half" and a slash between words is a pause.
@@ -56,7 +56,9 @@ _SAY_RULES = (
     (re.compile(r"(\d)\s*°"), r"\1 degrees"),
     (re.compile(r"(\d)\s*mph\b", re.IGNORECASE), r"\1 miles per hour"),
     (re.compile(r"\b(\d{1,2}):00\s?(?=[AaPp]\.?[Mm]\b)"), r"\1 "),
-    (re.compile(r"\b(\d{1,2}):00\b(?!\s*(?:left|remaining)\b)"), r"\1 o'clock"),
+    (re.compile(r"\b1:00(?=\s*(?:left|remaining)\b)"), "1 minute"),
+    (re.compile(r"\b(\d{1,2}):00(?=\s*(?:left|remaining)\b)"), r"\1 minutes"),
+    (re.compile(r"\b(\d{1,2}):00\b"), r"\1 o'clock"),
     (re.compile(r"\b(\d{1,2}):0([1-9])\b"), r"\1 oh \2"),
     (re.compile(r"(\d)\s*mins?\b(?=\s+(?:walk|drive|ride|trip|wait)\b)"), r"\1 minute"),
     (re.compile(r"\b1\s*mins?\b"), "1 minute"),
